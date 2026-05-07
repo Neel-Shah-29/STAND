@@ -179,7 +179,7 @@ def import_from_cached(name,hsh,targets,aot_module=None):
 # : Precise Cache locator to make writing CREFuncs less annoying 
 
 import cloudpickle
-from numba.core.caching import Cache, _SourceFileBackedLocatorMixin, _CacheLocator, _UserProvidedCacheLocator, CompileResultCacheImpl
+from numba.core.caching import Cache, _SourceFileBackedLocatorMixin, _CacheLocator, _UserProvidedCacheLocator, CompileResultCacheImpl, FunctionCache
 from numba.core.serialize import dumps
 from numba.core.dispatcher import Dispatcher
 from numba.extending import _Intrinsic
@@ -259,8 +259,16 @@ class PreciseCache(Cache):
 
 # Monkey Patch Dispatcher
 def enable_precise_caching(self):
-    self._cache = PreciseCache(self.py_func)
-# Dispatcher.enable_caching = enable_caching
+    py_file = getattr(getattr(self.py_func, "__code__", None), "co_filename", "")
+    use_precise = bool(py_file) and os.path.abspath(py_file).startswith(os.path.abspath(cache_dir))
+    if use_precise:
+        try:
+            self._cache = PreciseCache(self.py_func)
+            return
+        except Exception:
+            pass
+    self._cache = FunctionCache(self.py_func)
+Dispatcher.enable_caching = enable_precise_caching
 
     # l = {x:getattr(mod,x) for x in targets}
     # return {k:l[k] for k in targets}
@@ -391,8 +399,6 @@ if(__name__ == "__main__"):
     d = import_from_cached("Point",hash_code,["Point"])
     # exec("from cre_cache.Point._b666f2d9dfe40302fff737e562dc999fb89e3cd4be6f2f0200875eadf7286613 import Point", {}, l)
     print(d['Point'])
-
-
 
 
 
